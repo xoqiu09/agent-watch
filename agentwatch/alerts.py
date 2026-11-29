@@ -99,9 +99,13 @@ def read_config(path: Path) -> Config:
         type(budget) is not int or budget < 0 for budget in budgets.values()
     ):
         raise ValueError("daily_token_budget must map users to non-negative integers")
+    if "default_daily_token_budget" in config.duplicate_keys:
+        raise ValueError("duplicate default_daily_token_budget")
     default = config.get("default_daily_token_budget")
     if type(default) is not int or default < 0:
         raise ValueError("default_daily_token_budget must be a non-negative integer")
+    if "slow_call_ms" in config.duplicate_keys:
+        raise ValueError("duplicate slow_call_ms")
     slow_call_ms = config.get("slow_call_ms")
     if "slow_call_ms" in config and (type(slow_call_ms) is not int or slow_call_ms < 1):
         raise ValueError("slow_call_ms must be a positive integer")

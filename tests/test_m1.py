@@ -816,6 +816,28 @@ raise SystemExit(cli.main())
                 self.assertEqual(rejected.stdout, "")
                 self.assertEqual(self.state.read_bytes(), saved)
 
+    def test_alerts_reject_duplicate_default_budget_and_slow_call_threshold(self):
+        config = json.loads(self.config.read_text(encoding="utf-8"))
+        self.write_rows(call(1, user="bob"))
+        self.assertEqual(self.alerts().stdout, "")
+        saved = self.state.read_bytes()
+        self.write_rows(call(2, user="bob", tokens_in=11, latency=150), append=True)
+
+        for field, low, high in (
+            ("default_daily_token_budget", 10, 100), ("slow_call_ms", 100, 200),
+        ):
+            for first, second in ((low, high), (high, low)):
+                with self.subTest(field=field, first=first, second=second):
+                    self.state.write_bytes(saved)
+                    with_first = json.dumps({**config, field: first})
+                    self.config.write_text(f'{with_first[:-1]}, "{field}": {second}}}',
+                                           encoding="utf-8")
+
+                    rejected = self.alerts(exit_code=1)
+                    self.assertEqual(rejected.stderr, f"error: duplicate {field}\n")
+                    self.assertEqual(rejected.stdout, "")
+                    self.assertEqual(self.state.read_bytes(), saved)
+
     def test_13_duplicate_request_ids_report_conflicting_lines(self):
         self.write_rows(call(1), "bad")
         self.assertEqual(self.alerts().stdout, "")
@@ -952,6 +974,20 @@ raise SystemExit(cli.main())
         self.assertEqual(event_ids(events), [("budget_exceeded", ["r2"])])
         event = events[0]
         self.assertEqual((event["tokens"], event["budget"]), (11, 10))
+        self.assertEqual(self.alerts().stdout, "")
+
+    def test_budget_combines_a_users_usage_across_models_after_append(self):
+        self.write_rows(call(1, tokens_in=6))
+        self.assertEqual(self.alerts().stdout, "")
+
+        self.write_rows(call(2, model="model-b", tokens_out=5), append=True)
+        events = events_from(self.alerts().stdout)
+        self.assertEqual(event_ids(events), [("budget_exceeded", ["r2"])])
+        self.assertEqual((events[0]["user"], events[0]["tokens"], events[0]["budget"]),
+                         ("alice", 11, 10))
+
+        self.write_rows(call(3, tokens_in=1), append=True)
+        self.assertEqual(self.alerts().stdout, "")
         self.assertEqual(self.alerts().stdout, "")
 
     def test_18_nearest_rank_rounds_up_for_three_successes(self):
@@ -1133,6 +1169,18 @@ raise SystemExit(cli.main())
         self.assertEqual([record["request_id"] for record in event["records"]],
                          event["request_ids"])
         self.assertEqual([record["model"] for record in event["records"]], [event["model"]] * 2)
+
+    def test_export_keeps_four_digit_request_ids_and_aliases_five_digit_ids(self):
+        self.write_rows(call(9999, "timeout"), call(10000, "timeout"))
+        output = self.directory / "export.json"
+        self.cli("export", "--config", self.config, "--out", output)
+
+        exported = output.read_text(encoding="utf-8")
+        event, = json.loads(exported)["alerts"]
+        self.assertEqual(event["request_ids"], ["r9999", "request-1"])
+        self.assertEqual([record["request_id"] for record in event["records"]],
+                         event["request_ids"])
+        self.assertNotIn("r10000", exported)
 
     def test_23_failed_export_preserves_the_previous_report(self):
         self.write_rows(call(1))
