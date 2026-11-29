@@ -8,7 +8,7 @@
 
 ## 怎么验证的
 
-本地运行 `python3 -m unittest -v`，**全量 94 项通过**。测试确认连续超时达到门槛才告警，告警后首次成功会记录恢复，每位用户每天首次超过 token 预算时提醒一次。开启单次慢调用告警后，只有成功且耗时严格超过门槛的调用才会触发。沿用同一状态文件重跑同一份日志，不会重复告警。测试也核对了请求追溯、费用计算和日报比较。
+本地运行 `python3 -m unittest -v`，**全量 97 项通过**。测试确认连续超时达到门槛才告警，告警后首次成功会记录恢复，每位用户每天首次超过 token 预算时提醒一次。开启单次慢调用告警后，只有成功且耗时严格超过门槛的调用才会触发。沿用同一状态文件重跑同一份日志，不会重复告警。测试也核对了请求追溯、费用计算和日报比较。
 
 在临时副本里故意让成功后超时计数不清零、超额反复告警、日报刚到门槛就标记变慢。对应测试都失败，恢复规则后通过。
 把单次慢调用规则改为达到门槛就告警时，边界测试失败，恢复规则后通过。
@@ -34,7 +34,7 @@ agent-watch is a Python CLI for support teams investigating slow AI responses an
 It summarizes usage, latency, and estimated costs and compares them in a daily report.\
 It flags repeated timeouts, recoveries, and token budget overruns and traces alerts to the original calls.\
 Set the optional `slow_call_ms` to a positive integer to make `alerts` emit a `slow_call` event for each successful call whose latency strictly exceeds that threshold in milliseconds. The event includes the timestamp, model, request ID, and latency.\
-All 94 tests passed locally, and deliberate rule changes made the relevant tests fail.\
+All 97 tests passed locally, and deliberate rule changes made the relevant tests fail.\
 The demo uses fictional data, models, and users. The owner set requirements and acceptance criteria and directed AI coding tools to build it.
 
 ## 运行演示
@@ -85,7 +85,7 @@ PY
 - `alerts` 每行输出一个 JSON 事件。对同一份只追加的日志和配置复用状态文件，第二次运行无输出。并发运行时，通过状态文件旁保留的 `.lock` 文件依次处理和保存进度，需要 Unix 文件锁。重跑会核对请求 ID，只把新行计入告警，并延续上一次的计数。追加记录的时间不能早于上次处理到的时间，否则以状态码 1 退出并保留原进度。末尾解析失败且没有换行的片段留到下次再读，带换行的坏行照常报告。状态文件用内部标识累计用户用量，用行号保留待关联的请求。
 - `trace` 用告警里的 `request_id` 或 `request_ids` 逐条查原始日志，保留原来的字段和值及行内空白。找不到时输出原因并以状态码 1 退出。每条调用必须使用唯一的 `request_id`。发现重复时，`summary`、`alerts`、`trace`、`report` 和 `export` 报告冲突 ID 和行号，以状态码 1 退出。
 - `report` 把指定日期的调用数、成功率、p95、输入和输出 token、费用及告警写成中文 Markdown。按日志时间戳的本地日期取当天记录，从头计算连续超时、恢复和用量超额告警。若一串连续超时跨过午夜，日报只计算当天的超时。告警状态文件不会被读取或修改。报告写完后替换输出路径已有的文件或链接，链接指向的文件保持原样。每条告警占一行，标识中的换行显示为空格。与紧邻的前一天相比，p95 上升超过 30% 显示“变慢”，成功率下降超过 5 个百分点显示“成功率下降”。前一天已定价费用大于零且涨幅超过 50% 时，显示“费用上涨”。比较使用舍入前的值。前一天没有记录时显示“没有前一天的数据”。
-- `export` 将汇总和告警写入 `$demo/demo.json`，每条告警的 `records` 包含对应调用的标准字段。汇总使用配置中的价格，`report` 字段包含最新有记录日期的指标及环比，空日志的该字段为 `null`。用户名使用一致的别名，模型名和请求 ID 只保留演示格式（`model-a`、`model-b` 和 `r` 加 1 至 4 位数字），其他值也使用别名。生成别名时会跳过与私密原标识相同的值。导出会去掉绝对路径、主机名和额外日志字段。同样的输入重复导出，文件逐字节一致。输出文件须与日志、配置分别存放，指向同一文件的路径或链接会被拒绝。
+- `export` 将汇总和三类告警写入 `$demo/demo.json`，包括连续超时、恢复和用量超额。单次慢调用请查看本机 `alerts` 输出。每条导出告警的 `records` 包含对应调用的标准字段。汇总使用配置中的价格，`report` 字段包含最新有记录日期的指标及环比，空日志的该字段为 `null`。用户名使用一致的别名，模型名和请求 ID 只保留演示格式（`model-a`、`model-b` 和 `r` 加 1 至 4 位数字），其他值也使用别名。生成别名时会跳过与私密原标识相同的值。导出会去掉绝对路径、主机名和额外日志字段。同样的输入重复导出，文件逐字节一致。输出文件须与日志、配置分别存放，指向同一文件的路径或链接会被拒绝。
 
 ## 验收测试
 

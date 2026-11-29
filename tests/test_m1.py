@@ -126,6 +126,31 @@ class TestM1(unittest.TestCase):
              ("bob", "2026-11-28", 101, 100)],
         )
 
+    def test_alerts_rejects_string_budget_flag_without_advancing_state(self):
+        self.write_rows(call(1, user="bob", tokens_in=100))
+        self.assertEqual(self.alerts().stdout, "")
+        original = self.state.read_bytes()
+        saved = json.loads(original)
+        usage = saved["daily_usage"][sha256(b"bob").hexdigest()]["2026-11-27"]
+        self.assertIs(usage["alerted"], False)
+        usage["alerted"] = "false"
+        invalid = json.dumps(saved).encode()
+        self.state.write_bytes(invalid)
+        appended = call(2, user="bob", tokens_in=1)
+        self.write_rows(appended, append=True)
+
+        result = self.alerts(exit_code=1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("daily_usage alerted must be a boolean", result.stderr)
+        self.assertEqual(self.state.read_bytes(), invalid)
+
+        self.state.write_bytes(original)
+        self.assertEqual(events_from(self.alerts().stdout), [{
+            "type": "budget_exceeded", "ts": appended["ts"], "user": "bob",
+            "date": "2026-11-27", "tokens": 101, "budget": 100, "request_ids": ["r2"],
+        }])
+        self.assertEqual(self.alerts().stdout, "")
+
     def test_04_bad_rows_report_physical_lines_and_keep_valid_rows(self):
         missing = call(2)
         del missing["tokens_in"]
@@ -189,6 +214,23 @@ class TestM1(unittest.TestCase):
         events = events_from(self.alerts().stdout)
         self.assertEqual([event["request_id"] for event in events], ["r2"])
         self.assertEqual(self.alerts().stdout, "")
+
+    def test_export_readme_explains_that_slow_calls_are_local_only(self):
+        self.set_slow_call_ms(100)
+        self.write_rows(call(1, latency=101))
+        self.assertEqual([event["type"] for event in events_from(self.alerts().stdout)],
+                         ["slow_call"])
+        output = self.directory / "demo.json"
+        self.cli("export", "--config", self.config, "--out", output)
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["alerts"], [])
+
+        readme = Path(__file__).resolve().parents[1] / "README.md"
+        export_description = next(line for line in readme.read_text(encoding="utf-8").splitlines()
+                                  if line.startswith("- `export` "))
+        self.assertTrue("连续超时、恢复和用量超额" in export_description,
+                        "README export description must name the exported alert types")
+        self.assertTrue("单次慢调用请查看本机 `alerts` 输出" in export_description,
+                        "README export description must direct slow calls to local alerts")
 
     def test_slow_call_rejects_invalid_thresholds(self):
         self.write_rows(call(1, latency=101))
