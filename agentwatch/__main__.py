@@ -41,7 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     sample.add_argument("--out", type=Path, required=True)
     export.add_argument("--out", required=True)
     report.add_argument("--date", type=_report_date, required=True)
-    report.add_argument("--out", type=Path, required=True)
+    report.add_argument("--out", type=_report_output, required=True)
     return parser
 
 
@@ -53,6 +53,12 @@ def _report_date(value: str) -> date:
     except ValueError:
         pass
     raise argparse.ArgumentTypeError("--date must be YYYY-MM-DD")
+
+
+def _report_output(value: str) -> Path:
+    if value.endswith("/"):
+        raise argparse.ArgumentTypeError("must be a file path without a trailing slash")
+    return Path(value)
 
 
 def _export_aliases(

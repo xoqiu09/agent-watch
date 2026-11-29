@@ -708,6 +708,27 @@ raise SystemExit(cli.main())
         ])
         self.assertIsNotNone(json.loads(self.state.read_text())["log_digest"])
 
+    def test_alerts_reject_duplicate_timeout_streak_in_either_order(self):
+        budgets = '"daily_token_budget": {}, "default_daily_token_budget": 100'
+        for first, second in ((2, 3), (3, 2)):
+            with self.subTest(first=first, second=second):
+                self.state = self.directory / f"state-{second}.json"
+                self.config.write_text(f'{{"timeout_streak": {second}, {budgets}}}',
+                                       encoding="utf-8")
+                self.write_rows(call(1))
+                self.assertEqual(self.alerts().stdout, "")
+                saved = self.state.read_bytes()
+                self.write_rows(call(2, "timeout"), call(3, "timeout"), append=True)
+                self.config.write_text(
+                    f'{{"timeout_streak": {first}, "timeout_streak": {second}, {budgets}}}',
+                    encoding="utf-8",
+                )
+
+                rejected = self.alerts(exit_code=1)
+                self.assertEqual(rejected.stderr, "error: duplicate timeout_streak\n")
+                self.assertEqual(rejected.stdout, "")
+                self.assertEqual(self.state.read_bytes(), saved)
+
     def test_alerts_reject_duplicate_user_budgets_in_either_order(self):
         self.write_rows(call(1))
         self.assertEqual(self.alerts().stdout, "")
