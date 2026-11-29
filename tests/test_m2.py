@@ -129,6 +129,52 @@ class TestM2(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn(f"prices['model-a'].{field} must be non-negative", result.stderr)
 
+    def test_summary_rejects_duplicate_model_unit_prices_in_either_order(self):
+        self.write_rows(call(1, tokens_in=1000, tokens_out=1000))
+        config = self.config.read_text(encoding="utf-8")
+        for field, original, prefix in (
+            ("in_per_1k", 1, ""),
+            # A duplicate unused key must not hide the later duplicate unit price.
+            ("out_per_1k", 4, '"note": 0, "note": 1, '),
+        ):
+            for first, second in ((1, 9), (9, 1)):
+                with self.subTest(field=field, first=first, second=second):
+                    self.config.write_text(config.replace(
+                        f'"{field}": {original}',
+                        f'{prefix}"{field}": {first}, "{field}": {second}',
+                    ), encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, "-m", "agentwatch", "summary",
+                         "--log", str(self.log), "--config", str(self.config)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(f"duplicate prices['model-a'].{field}", result.stderr)
+
+    def test_summary_rejects_repeated_model_prices_in_either_order(self):
+        self.write_rows(call(1, tokens_in=1000))
+        self.set_prices({})
+        config = self.config.read_text(encoding="utf-8")
+        first_price = '{"in_per_1k": 1, "out_per_1k": 4}'
+        for other_price, duplicate in (
+            ('{"in_per_1k": 9, "out_per_1k": 4}', "prices['model-a']"),
+            ('{"in_per_1k": 2, "in_per_1k": 9, "out_per_1k": 4}', "prices['model-a'].in_per_1k"),
+        ):
+            for first, second in ((first_price, other_price), (other_price, first_price)):
+                with self.subTest(duplicate=duplicate, first=first):
+                    self.config.write_text(config.replace(
+                        '"prices": {}', f'"prices": {{"model-a": {first}, "model-a": {second}}}',
+                    ), encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, "-m", "agentwatch", "summary",
+                         "--log", str(self.log), "--config", str(self.config)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout or result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr, f"error: duplicate {duplicate}\n")
+
     def test_cost_is_grouped_and_rounded_only_after_adding_calls(self):
         self.set_prices({
             "model-a": {"in_per_1k": 0.04, "out_per_1k": 0.03},
