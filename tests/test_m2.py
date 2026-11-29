@@ -152,6 +152,26 @@ class TestM2(unittest.TestCase):
                     self.assertEqual(result.stdout, "")
                     self.assertIn(f"duplicate prices['model-a'].{field}", result.stderr)
 
+    def test_summary_rejects_duplicate_prices_sections_in_either_order(self):
+        self.write_rows(call(1, tokens_in=1000), call(2, model="model-b", tokens_in=1000))
+        self.set_prices({})
+        config = self.config.read_text(encoding="utf-8")
+        model_a = '"prices": {"model-a": {"in_per_1k": 1, "out_per_1k": 0}}'
+        model_b = '"prices": {"model-b": {"in_per_1k": 2, "out_per_1k": 0}}'
+
+        for first, second in ((model_a, model_b), (model_b, model_a)):
+            with self.subTest(first=first):
+                self.config.write_text(config.replace('"prices": {}', f"{first}, {second}"),
+                                       encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, "-m", "agentwatch", "summary",
+                     "--log", str(self.log), "--config", str(self.config)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, "error: duplicate prices section\n")
+
     def test_summary_rejects_repeated_model_prices_in_either_order(self):
         self.write_rows(call(1, tokens_in=1000))
         self.set_prices({})

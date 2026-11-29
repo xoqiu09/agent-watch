@@ -105,6 +105,8 @@ def read_config(path: Path) -> Config:
     slow_call_ms = config.get("slow_call_ms")
     if "slow_call_ms" in config and (type(slow_call_ms) is not int or slow_call_ms < 1):
         raise ValueError("slow_call_ms must be a positive integer")
+    if "prices" in config.duplicate_keys:
+        raise ValueError("duplicate prices section")
     return Config(
         timeout_streak=streak,
         daily_token_budget=budgets,
@@ -160,6 +162,10 @@ def read_state(path: Path) -> State:
     processed_lines = state["processed_lines"]
     if type(processed_lines) is not int or processed_lines < 0:
         raise ValueError(f"state file {path}: processed_lines must be a non-negative integer")
+    for days in state.get("daily_usage", {}).values():
+        for usage in days.values():
+            if type(usage.get("alerted")) is not bool:
+                raise ValueError(f"state file {path}: daily_usage alerted must be a boolean")
     return state
 
 
