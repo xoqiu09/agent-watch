@@ -15,6 +15,7 @@ from pathlib import Path
 from select import select
 from unittest.mock import patch
 
+from agentwatch import logread
 from agentwatch.__main__ import main
 
 START = datetime.fromisoformat("2026-11-27T10:00:00+08:00")
@@ -554,6 +555,38 @@ raise SystemExit(cli.main())
         self.assertEqual(json.loads(self.state.read_text())["processed_lines"], 3)
         self.assertEqual(self.alerts().stderr, "")
 
+    def test_alerts_keep_line_count_when_newline_is_appended_during_read(self):
+        self.log.write_text(json.dumps(call(1, "timeout")), encoding="utf-8")
+        parse = logread._parse
+
+        def append_after_first_row(raw, line_number):
+            record = parse(raw, line_number)
+            if line_number == 1:
+                with self.log.open("a", encoding="utf-8") as target:
+                    target.write("\n" + json.dumps(call(2, "timeout")) + "\n")
+            return record
+
+        args = ["agentwatch", "alerts", "--log", str(self.log),
+                "--config", str(self.config), "--state", str(self.state)]
+        stdout, stderr = StringIO(), StringIO()
+        with (
+            patch("sys.argv", args),
+            patch.object(logread, "_parse", append_after_first_row),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(main(), 0)
+        self.assertEqual(json.loads(self.state.read_text())["processed_lines"], 1,
+                         stderr.getvalue())
+        self.assertEqual((stdout.getvalue(), stderr.getvalue()), ("", ""))
+
+        second = self.alerts()
+        self.assertEqual(event_ids(events_from(second.stdout)), [("timeout_streak", ["r1", "r2"])])
+        self.assertEqual(second.stderr, "")
+        self.assertEqual(json.loads(self.state.read_text())["processed_lines"], 2)
+        third = self.alerts()
+        self.assertEqual((third.stdout, third.stderr), ("", ""))
+
     def test_12_alerts_reject_older_appends_without_advancing(self):
         self.write_rows(call(2))
         self.assertEqual(self.alerts().stdout, "")
@@ -744,6 +777,33 @@ raise SystemExit(cli.main())
         self.assertEqual(result.stdout, "")
         self.assertIn("timeout_streak changed", result.stderr)
         self.assertEqual(self.state.read_bytes(), previous_state)
+
+    def test_alerts_recover_an_alerted_legacy_streak_without_a_saved_threshold(self):
+        first, second = call(1, "timeout"), call(2, "timeout")
+        self.write_rows(first, second)
+        model = sha256(b"model-a").hexdigest()
+        # State emitted by 56b7d65 after the timeout alert.
+        self.state.write_text(json.dumps({
+            "processed_lines": 2,
+            "log_digest": sha256(self.log.read_bytes()).hexdigest(),
+            "last_timestamp": second["ts"],
+            "exact_timestamps": True,
+            "log_validation_version": 1,
+            "offset_minutes_validated": True,
+            "timeouts": {model: [1, 2]},
+            "alerted_timeouts": {model: True},
+            "daily_usage": {sha256(b"alice").hexdigest(): {
+                "2026-11-27": {"tokens": 0, "alerted": False},
+            }},
+        }), encoding="utf-8")
+        self.write_rows(call(3), append=True)
+
+        resumed = self.alerts()
+        self.assertEqual(resumed.stderr, "")
+        self.assertEqual(event_ids(events_from(resumed.stdout)), [("recovered", ["r3"])])
+        self.assertEqual(json.loads(self.state.read_text())["timeout_streak"], 2)
+        replay = self.alerts()
+        self.assertEqual((replay.stdout, replay.stderr), ("", ""))
 
     def test_alerts_reject_legacy_progress_with_an_unknown_timeout_threshold(self):
         config = json.loads(self.config.read_text())

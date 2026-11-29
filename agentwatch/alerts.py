@@ -61,11 +61,12 @@ def _parse_config_float(value: str) -> Decimal | None:
 class _ConfigObject(dict):
     def __init__(self, pairs: list[tuple[str, object]]):
         super().__init__()
-        self.duplicate_key: str | None = None
+        self.pairs = pairs
+        self.duplicate_keys: list[str] = []
         self.budget_sections: list[_ConfigObject] = []
         for key, value in pairs:
-            if self.duplicate_key is None and key in self:
-                self.duplicate_key = key
+            if key in self:
+                self.duplicate_keys.append(key)
             if key == "daily_token_budget" and isinstance(value, _ConfigObject):
                 self.budget_sections.append(value)
             self[key] = value
@@ -81,7 +82,7 @@ def read_config(path: Path) -> Config:
         raise ValueError("timeout_streak must be a positive integer")
     seen_users: set[str] = set()
     for section in config.budget_sections:
-        duplicate = section.duplicate_key
+        duplicate = next(iter(section.duplicate_keys), None)
         if duplicate is None:
             duplicate = next((user for user in section if user in seen_users), None)
         if duplicate is not None:
@@ -109,11 +110,17 @@ def read_config(path: Path) -> Config:
 
 
 def _parse_prices(raw: object) -> Prices:
-    if not isinstance(raw, dict):
+    if not isinstance(raw, _ConfigObject):
         raise ValueError("prices must map models to input and output prices")
     price_fields = ("in_per_1k", "out_per_1k")
     prices: Prices = {}
-    for model, price in raw.items():
+    for model, price in raw.pairs:
+        if isinstance(price, _ConfigObject):
+            for field in price_fields:
+                if field in price.duplicate_keys:
+                    raise ValueError(f"duplicate prices[{model!r}].{field}")
+        if model in prices:
+            raise ValueError(f"duplicate prices[{model!r}]")
         if not isinstance(price, dict) or any(
             type(price.get(field)) not in (int, Decimal) for field in price_fields
         ):
@@ -293,7 +300,13 @@ def upgrade_state(state: State, records: list[Record], config: Config) -> State:
 
     saved_streak = state.get("timeout_streak")
     if saved_streak is None and saved_timeouts:
-        raise ValueError("cannot verify timeout_streak for legacy alert state with pending timeouts")
+        # An emitted alert freezes the streak at the threshold used when it fired.
+        alerted_timeouts = state.get("alerted_timeouts", {})
+        if raw_keys or not all(
+            alerted_timeouts.get(model) is True and len(streak) == config["timeout_streak"]
+            for model, streak in saved_timeouts.items()
+        ):
+            raise ValueError("cannot verify timeout_streak for legacy alert state with pending timeouts")
     if saved_streak is not None and saved_streak != config["timeout_streak"]:
         raise ValueError("timeout_streak changed since the alert state was saved")
 

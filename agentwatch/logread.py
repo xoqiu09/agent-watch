@@ -191,6 +191,9 @@ def read_log(path: Path, *, defer_partial_tail: bool = False, processed_lines: i
                 digest.update(b"\n")
                 if line_number == processed_lines:
                     log.prefix_digest = digest.hexdigest()
+                # A concurrent append may supply this row's terminator on the next read.
+                if not line.endswith(b"\n"):
+                    break
     if digest is not None:
         log.content_digest = digest.hexdigest()
     return log
