@@ -7,7 +7,7 @@ AI 应用上线后，要知道：谁在用、用了多少、慢不慢、哪里�
 
 ## 输入
 JSON Lines 调用日志，每行一条：
-`{"ts":"2026-11-27T10:00:00+08:00","request_id":"r0001","user":"alice","model":"model-a","latency_ms":820,"status":"ok","tokens_in":120,"tokens_out":340}`
+`{"ts":"2026-11-27T10:00:00+08:00","request_id":"r0001","user":"alice","model":"model-a","latency_ms":1237,"status":"timeout","tokens_in":8,"tokens_out":7}`
 
 状态只填一个值。成功填 `ok`，超时填 `timeout`，其他错误填 `error`。
 
