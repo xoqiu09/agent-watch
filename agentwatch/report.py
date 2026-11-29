@@ -72,7 +72,7 @@ def daily_comparison(
             if p95 is not None and previous_p95 is not None and _p95_slower(p95, previous_p95):
                 flags.append("变慢")
             if _success_rate(previous) - _success_rate(today) > Fraction(1, 20):
-                flags.append("失败变多")
+                flags.append("成功率下降")
             if today_cost is not None and previous_cost is not None and previous_cost > 0:
                 if today_cost - previous_cost > previous_cost * Fraction(1, 2):
                     flags.append("费用上涨")
