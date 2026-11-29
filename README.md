@@ -8,7 +8,7 @@
 
 ## 怎么验证的
 
-本地运行 `python3 -m unittest -v`，**全量 97 项通过**。测试确认连续超时达到门槛才告警，告警后首次成功会记录恢复，每位用户每天首次超过 token 预算时提醒一次。开启单次慢调用告警后，只有成功且耗时严格超过门槛的调用才会触发。沿用同一状态文件重跑同一份日志，不会重复告警。测试也核对了请求追溯、费用计算和日报比较。
+在当前主分支运行 `python3 -m unittest -v`，**全量 97 项通过**。测试确认连续超时达到门槛才告警，告警后首次成功会记录恢复，每位用户每天首次超过 token 预算时提醒一次。开启单次慢调用告警后，只有成功且耗时严格超过门槛的调用才会触发。沿用同一状态文件重跑同一份日志，不会重复告警。测试也核对了请求追溯、费用计算和日报比较。
 
 在临时副本里故意让成功后超时计数不清零、超额反复告警、日报刚到门槛就标记变慢。对应测试都失败，恢复规则后通过。
 把单次慢调用规则改为达到门槛就告警时，边界测试失败，恢复规则后通过。
@@ -17,10 +17,9 @@
 
 [在线演示](https://xoqiu.cn/watch-demo/index.html)
 
-克隆后，在 `agent-watch` 的上一级目录运行以下命令。样例里故意放了坏行，程序会提示并继续输出汇总。
+在刚克隆的仓库根目录运行以下命令。样例里故意放了坏行，程序会提示并继续输出汇总。
 
 ```sh
-cd agent-watch
 python3 -m agentwatch summary --log data/sample.jsonl --config config.json
 ```
 
@@ -34,17 +33,25 @@ agent-watch is a Python CLI for support teams investigating slow AI responses an
 It summarizes usage, latency, and estimated costs and compares them in a daily report.\
 It flags repeated timeouts, recoveries, and token budget overruns and traces alerts to the original calls.\
 Set the optional `slow_call_ms` to a positive integer to make `alerts` emit a `slow_call` event for each successful call whose latency strictly exceeds that threshold in milliseconds. The event includes the timestamp, model, request ID, and latency.\
-All 97 tests passed locally, and deliberate rule changes made the relevant tests fail.\
+All 97 tests pass on the current main branch. Deliberate rule changes made the relevant tests fail.\
 The demo uses fictional data, models, and users. The owner set requirements and acceptance criteria and directed AI coding tools to build it.
 
 ## 运行演示
 
-在仓库根目录运行。需要 Python 3.10 或更新版本。完整演示中的 `alerts` 需要 Unix 文件锁（`fcntl`）。整个演示只使用标准库，可离线运行。
+在仓库根目录用同一个终端运行整个代码块。需要 Python 3.10 或更新版本。完整演示中的 `alerts` 需要 Unix 文件锁（`fcntl`）。整个演示只使用标准库，可离线运行。
+
+样例里故意放了两条坏记录。汇总、首次告警、追查、日报和导出都会跳过这两行，并在标准错误输出以下提示。
+
+- `line 26: Expecting value: line 1 column 1 (char 0)`
+- `line 202: missing field: ts`
+
+代码块会先打印临时目录路径。首次运行 `alerts` 时，首条告警列出 `r0001` 和 `r0002`。下面的 `trace` 用 `r0001` 查回一条 `timeout`（超时）记录。日报 `report.md` 和导出 `demo.json` 都生成在该目录。
 
 下面先列每个模型在整份日志中的估算费用，最后一行只列有记录的最后一天。样例的最后一天是 11 月 28 日。
 
 ```sh
 demo="$(mktemp -d)"
+printf '演示临时目录：%s\n' "$demo"
 python3 -m agentwatch sample --seed 7 --out "$demo/calls.jsonl"
 cmp data/sample.jsonl "$demo/calls.jsonl"
 python3 -m agentwatch summary --log "$demo/calls.jsonl" --config config.json
