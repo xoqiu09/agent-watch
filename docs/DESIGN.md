@@ -7,7 +7,10 @@ AI 应用上线后，要知道：谁在用、用了多少、慢不慢、哪里�
 
 ## 输入
 JSON Lines 调用日志，每行一条：
-`{"ts":"2026-11-27T10:00:00+08:00","request_id":"r0001","user":"alice","model":"model-a","latency_ms":820,"status":"ok|timeout|error","tokens_in":120,"tokens_out":340}`
+`{"ts":"2026-11-27T10:00:00+08:00","request_id":"r0001","user":"alice","model":"model-a","latency_ms":820,"status":"ok","tokens_in":120,"tokens_out":340}`
+
+状态只填一个值。成功填 `ok`，超时填 `timeout`，其他错误填 `error`。
+
 配置 `config.json`：`{"timeout_streak":2,"daily_token_budget":{"alice":5000,"bob":3000},"default_daily_token_budget":4000}`。
 
 ## 目录
@@ -49,6 +52,6 @@ tests/
 ## M2
 
 - 费用。配置新增 `prices`，按模型填写 `{"in_per_1k": 数字, "out_per_1k": 数字}`，单位为虚构的元。`summary` 增加按用户和按模型的费用，只在最终输出时四舍五入到 4 位小数。模型缺少价格时标记为“未定价”，其费用不计入合计，也不视作免费。
-- 日报。`report --log FILE --config CONFIG --date YYYY-MM-DD --out FILE.md` 输出中文 Markdown，包含当天调用数、成功率、p95、token、费用及告警。按 `alerts` 的同一套规则从头计算当天告警，不读写状态文件。与前一天相比，p95 上升超过 30% 标记“变慢”，成功率下降超过 5 个百分点标记“失败变多”，费用上升超过 50% 标记“费用上涨”。前一天没有数据时写“没有前一天的数据”，跳过比较。
+- 日报。`report --log FILE --config CONFIG --date YYYY-MM-DD --out FILE.md` 输出中文 Markdown，包含当天调用数、成功率、p95、token、费用及告警。按 `alerts` 的同一套规则从头计算当天告警，不读写状态文件。与前一天相比，p95 上升超过 30% 标记“变慢”，成功率下降超过 5 个百分点标记“成功率下降”，费用上升超过 50% 标记“费用上涨”。前一天没有数据时写“没有前一天的数据”，跳过比较。
 - 演示。`sample` 增加第二天的数据以演示比较。`export` 增加费用和日报的环比结果，供网站演示使用。
 - 验收。核对手算费用、未定价处理、三个比较门槛的边界（恰好上涨 30% 时不标记“变慢”）、没有前一天数据、生成日报不改告警状态文件，以及导出包含费用和环比。保留 M1 的行为和测试，README 补充命令、每项新增测试的作用和本次未做的事项。运行 `/opt/homebrew/bin/python3 -m unittest -v` 及 README 的所有命令，并贴出输出。逐条故意改坏新规则、贴出测试失败，再恢复规则。

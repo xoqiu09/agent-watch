@@ -304,7 +304,7 @@ class TestM2(unittest.TestCase):
                 today = [second_day(i, "error" if i < 21 + failures else "ok")
                          for i in range(21, 41)]
                 self.write_rows(*yesterday, *today)
-                self.assertEqual("失败变多" in self.report(), flagged)
+                self.assertEqual("成功率下降" in self.report(), flagged)
 
     def test_success_compares_points_from_a_partial_success_rate(self):
         yesterday = [call(i, "ok" if i <= 25 else "error") for i in range(1, 51)]
@@ -336,7 +336,7 @@ class TestM2(unittest.TestCase):
                         second_day(2, latency=500, tokens_out=20))
         report = self.report()
         self.assertIn("没有前一天的数据", report)
-        for flag in ("变慢", "失败变多", "费用上涨"):
+        for flag in ("变慢", "成功率下降", "费用上涨"):
             self.assertNotIn(flag, report)
         self.assertNotIn("2026-11-26", report)
 
@@ -522,6 +522,6 @@ class TestM2(unittest.TestCase):
         self.config.write_bytes(sample_config.read_bytes())
         self.cli("sample", "--seed", 7, "--out", self.log)
         report = self.report()
-        self.assertIn("| 2026-11-27 | 200 |", report)
+        self.assertIn("| 2026-11-27 | 200 | 92.50% |", report)
         self.assertIn(f"| {DAY} | 5 | 40.00% | 2600 ms | 50 | 20020 | 80.1425 元 |", report)
-        self.assertIn("变慢、失败变多、费用上涨", report)
+        self.assertIn("变慢、成功率下降、费用上涨", report)
