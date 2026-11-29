@@ -40,6 +40,7 @@ class DailyUsage(TypedDict):
 class State(TypedDict):
     processed_lines: int
     log_digest: str | None
+    unterminated_tail_bytes: int | None
     timeout_streak: int | None
     last_timestamp: str | None
     exact_timestamps: bool
@@ -88,6 +89,8 @@ def read_config(path: Path) -> Config:
         if duplicate is not None:
             raise ValueError(f"duplicate daily_token_budget user {duplicate!r}")
         seen_users.update(section)
+    if "daily_token_budget" in config.duplicate_keys:
+        raise ValueError("duplicate daily_token_budget section")
 
     budgets = config.get("daily_token_budget")
     if not isinstance(budgets, dict) or any(
@@ -136,7 +139,7 @@ def _parse_prices(raw: object) -> Prices:
 
 def new_state() -> State:
     return State(
-        processed_lines=0, log_digest=None, timeout_streak=None,
+        processed_lines=0, log_digest=None, unterminated_tail_bytes=None, timeout_streak=None,
         last_timestamp=None, exact_timestamps=True,
         log_validation_version=LOG_VALIDATION_VERSION, offset_minutes_validated=True,
         timeouts={}, alerted_timeouts={}, daily_usage={},

@@ -587,6 +587,31 @@ raise SystemExit(cli.main())
         third = self.alerts()
         self.assertEqual((third.stdout, third.stderr), ("", ""))
 
+    def test_alerts_accept_trailing_whitespace_added_to_an_unterminated_row(self):
+        first_row = json.dumps(call(1, "timeout", user="用户"), ensure_ascii=False)
+        self.log.write_text(first_row, encoding="utf-8")
+        first = self.alerts()
+        self.assertEqual((first.stdout, first.stderr), ("", ""))
+        self.assertEqual(json.loads(self.state.read_text())["processed_lines"], 1)
+        saved = self.state.read_bytes()
+
+        second_row = json.dumps(call(2, "timeout"))
+        edited = first_row.replace('"r1"', '"r3"')
+        self.log.write_text(edited + " \t\n" + second_row + "\n", encoding="utf-8")
+        rejected = self.alerts(exit_code=1)
+        self.assertIn("log does not match saved alert progress", rejected.stderr)
+        self.assertEqual(self.state.read_bytes(), saved)
+
+        self.log.write_text(first_row, encoding="utf-8")
+        with self.log.open("a", encoding="utf-8") as target:
+            target.write(" \t\n" + second_row + "\n")
+        second = self.alerts()
+        self.assertEqual(event_ids(events_from(second.stdout)), [("timeout_streak", ["r1", "r2"])])
+        self.assertEqual(second.stderr, "")
+        self.assertEqual(json.loads(self.state.read_text())["processed_lines"], 2)
+        third = self.alerts()
+        self.assertEqual((third.stdout, third.stderr), ("", ""))
+
     def test_12_alerts_reject_older_appends_without_advancing(self):
         self.write_rows(call(2))
         self.assertEqual(self.alerts().stdout, "")
@@ -707,6 +732,26 @@ raise SystemExit(cli.main())
                     self.assertEqual(rejected.stdout, "")
                     self.assertIn("duplicate daily_token_budget user 'demo'", rejected.stderr)
                     self.assertEqual(self.state.read_bytes(), saved)
+
+    def test_alerts_reject_duplicate_budget_sections_with_distinct_users(self):
+        self.write_rows(call(1))
+        self.assertEqual(self.alerts().stdout, "")
+        saved = self.state.read_bytes()
+        self.write_rows(call(2, user="alice", tokens_in=11), append=True)
+
+        alice = '"daily_token_budget": {"alice": 10}'
+        bob = '"daily_token_budget": {"bob": 100}'
+        for first, second in ((alice, bob), (bob, alice)):
+            with self.subTest(first=first):
+                self.state.write_bytes(saved)
+                self.config.write_text(
+                    f'{{"timeout_streak": 2, {first}, {second}, "default_daily_token_budget": 100}}',
+                    encoding="utf-8",
+                )
+                rejected = self.alerts(exit_code=1)
+                self.assertEqual(rejected.stderr, "error: duplicate daily_token_budget section\n")
+                self.assertEqual(rejected.stdout, "")
+                self.assertEqual(self.state.read_bytes(), saved)
 
     def test_13_duplicate_request_ids_report_conflicting_lines(self):
         self.write_rows(call(1), "bad")
@@ -1245,6 +1290,22 @@ raise SystemExit(cli.main())
                     self.assertIn(f"--out must differ from {option}", result.stderr)
                     self.assertEqual(self.log.read_bytes(), original_log)
                     self.assertEqual(self.config.read_bytes(), original_config)
+
+    def test_export_rejects_a_missing_parent_before_parent_traversal(self):
+        self.write_rows(call(1))
+        report = self.directory / "demo.json"
+        previous_report = b"previous report\n"
+        unresolved = Path("missing") / ".." / report.name
+        alias = self.directory / "demo-link.json"
+        alias.symlink_to(unresolved)
+
+        for output in (self.directory / unresolved, alias):
+            with self.subTest(output=output):
+                report.write_bytes(previous_report)
+                result = self.cli("export", "--config", self.config, "--out", output,
+                                  exit_code=1)
+                self.assertIn("No such file or directory", result.stderr)
+                self.assertEqual(report.read_bytes(), previous_report)
 
     def test_30_alerts_keep_fraction_before_a_spaced_time_zone(self):
         first = call(1, "timeout", ts="2026-11-27T02:00:00.900000000 +00:00")

@@ -42,6 +42,7 @@ class Log:
     line_count: int
     prefix_digest: str | None = None
     content_digest: str | None = None
+    unterminated_tail_bytes: int | None = None
 
     def index_requests(self) -> dict[str, Record]:
         by_id: dict[str, Record] = {}
@@ -166,7 +167,10 @@ def _parse(raw: str, line_number: int) -> Record:
     return Record(call, timestamp, utc_seconds, raw, line_number)
 
 
-def read_log(path: Path, *, defer_partial_tail: bool = False, processed_lines: int = 0) -> Log:
+def read_log(
+    path: Path, *, defer_partial_tail: bool = False, processed_lines: int = 0,
+    processed_tail_bytes: int | None = None,
+) -> Log:
     log = Log(records=[], bad_lines=[], line_count=0)
     digest = sha256() if defer_partial_tail else None
     if digest is not None and processed_lines == 0:
@@ -186,13 +190,22 @@ def read_log(path: Path, *, defer_partial_tail: bool = False, processed_lines: i
                 log.bad_lines.append((line_number, str(exc)))
             log.line_count = line_number
             if digest is not None:
+                if (line_number == processed_lines and type(processed_tail_bytes) is int
+                        and 0 < processed_tail_bytes < len(content)
+                        and not content[processed_tail_bytes:].strip(b" \t")):
+                    # Check the bytes seen last time before hashing the newly added whitespace.
+                    previous = digest.copy()
+                    previous.update(content[:processed_tail_bytes].removesuffix(b"\r"))
+                    previous.update(b"\n")
+                    log.prefix_digest = previous.hexdigest()
                 # Adding a terminator to the last processed row preserves its content.
                 digest.update(content)
                 digest.update(b"\n")
-                if line_number == processed_lines:
+                if line_number == processed_lines and log.prefix_digest is None:
                     log.prefix_digest = digest.hexdigest()
                 # A concurrent append may supply this row's terminator on the next read.
                 if not line.endswith(b"\n"):
+                    log.unterminated_tail_bytes = len(line)
                     break
     if digest is not None:
         log.content_digest = digest.hexdigest()
