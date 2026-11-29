@@ -228,6 +228,20 @@ class TestM2(unittest.TestCase):
             "model-a 1099511627776.0001", "日报费用 1099511627776.0001",
         ])
 
+    def test_readme_display_marks_partial_cost_only_for_the_report_day(self):
+        priced = second_day(1, tokens_in=1000)
+        for unpriced, expected in (
+            (second_day(2, model="model-b"), "当日已定价部分 1.0000 元，另有 1 个模型未定价"),
+            (call(2, model="model-b"), "日报费用 1.0000"),
+        ):
+            with self.subTest(unpriced_at=unpriced["ts"]):
+                self.write_rows(priced, unpriced)
+                result = self._run_readme_display()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "model-a 1.0000", "model-b 未定价", expected,
+                ])
+
     def test_readme_display_handles_config_without_prices(self):
         self.config.write_text(json.dumps({
             "timeout_streak": 2,
@@ -413,6 +427,22 @@ class TestM2(unittest.TestCase):
                 self.assertIn("本次读取跳过 1 行，指标仅按有效记录计算", report)
                 self.assertIn(f"| {DAY} | 1 | 0.00% |", report)
                 self.assertNotIn("连续超时", report)
+
+    def test_report_rejects_trailing_slash_without_overwriting_file(self):
+        self.write_rows(second_day(1))
+        output = self.directory / "daily.md"
+        previous = b"previous daily report\n"
+        output.write_bytes(previous)
+
+        result = subprocess.run(
+            [sys.executable, "-m", "agentwatch", "report", "--log", str(self.log),
+             "--config", str(self.config), "--date", DAY, "--out", f"{output}/"],
+            capture_output=True, text=True,
+        )
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("argument --out: must be a file path without a trailing slash", result.stderr)
+        self.assertEqual(output.read_bytes(), previous)
 
     def test_report_replaces_output_links_without_overwriting_state(self):
         self.write_rows(second_day(1))

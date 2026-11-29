@@ -78,6 +78,8 @@ def read_config(path: Path) -> Config:
                         object_pairs_hook=_ConfigObject)
     if not isinstance(config, _ConfigObject):
         raise ValueError("config must be a JSON object")
+    if "timeout_streak" in config.duplicate_keys:
+        raise ValueError("duplicate timeout_streak")
     streak = config.get("timeout_streak")
     if type(streak) is not int or streak < 1:
         raise ValueError("timeout_streak must be a positive integer")
