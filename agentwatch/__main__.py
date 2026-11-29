@@ -39,7 +39,7 @@ def _parser() -> argparse.ArgumentParser:
     trace.add_argument("request_id")
     sample.add_argument("--seed", type=int, required=True)
     sample.add_argument("--out", type=Path, required=True)
-    export.add_argument("--out", type=Path, required=True)
+    export.add_argument("--out", required=True)
     report.add_argument("--date", type=_report_date, required=True)
     report.add_argument("--out", type=Path, required=True)
     return parser
@@ -94,7 +94,7 @@ def _json_dumps(value: object, *, ensure_ascii: bool = True, indent: int | None 
     return encode(value, 0)
 
 
-def _write_export(log: Log, log_path: Path, config_path: Path, output: Path) -> None:
+def _write_export(log: Log, log_path: Path, config_path: Path, output: str) -> None:
     by_id = log.index_requests()
     users = {record.call["user"] for record in log.records}
     models = {record.call["model"] for record in log.records}
@@ -132,10 +132,13 @@ def _write_export(log: Log, log_path: Path, config_path: Path, output: Path) -> 
     if log.records:
         latest_day = max(record.timestamp.date() for record in log.records)
         payload["report"], _ = daily_comparison(log.records, latest_day, config["prices"] or {})
-    _check_output(output, log_path, config_path)
-    destination = output.resolve()
-    if destination != output:
-        _check_output(destination, log_path, config_path)
+    try:
+        destination = _resolve_output(output)
+    except FileNotFoundError:
+        # Keep the input-file diagnostic for invalid paths that normalize to an input.
+        _check_output(Path(output).resolve(), log_path, config_path)
+        raise
+    _check_output(destination, log_path, config_path)
     try:
         mode = destination.stat().st_mode
     except FileNotFoundError:
@@ -161,7 +164,7 @@ def _check_output(
             raise ValueError(f"{output_option} must differ from {option}")
 
 
-def _resolve_alert_state(candidate: str) -> Path:
+def _resolve_output(candidate: str) -> Path:
     while True:
         try:
             os.stat(candidate)
@@ -171,7 +174,7 @@ def _resolve_alert_state(candidate: str) -> Path:
                 mode = os.lstat(candidate).st_mode
             except FileNotFoundError:
                 parent, name = os.path.split(candidate)
-                # Only the state file itself may be missing.
+                # Only the output file itself may be missing.
                 if name in ("", ".", ".."):
                     raise
                 parent = parent or "."
@@ -215,7 +218,7 @@ def main() -> int:
             except ImportError as exc:
                 raise ValueError("alerts requires Unix file locking (fcntl)") from exc
 
-            args.state = _resolve_alert_state(args.state)
+            args.state = _resolve_output(args.state)
             _check_output(args.state, args.log, args.config, output_option="--state")
             # The state file is replaced on save, so lock a separate, stable file.
             lock_path = _alert_lock_path(args.state)
@@ -234,7 +237,8 @@ def main() -> int:
                 state_lock = lock_path.open("r")
             fcntl.flock(state_lock, fcntl.LOCK_EX)
         state = read_state(args.state) if is_alerts else new_state()
-        log = read_log(args.log, defer_partial_tail=is_alerts, processed_lines=state["processed_lines"])
+        log = read_log(args.log, defer_partial_tail=is_alerts, processed_lines=state["processed_lines"],
+                       processed_tail_bytes=state.get("unterminated_tail_bytes"))
         for line_number, reason in log.bad_lines:
             if line_number > state["processed_lines"]:
                 print(f"line {line_number}: {reason}", file=sys.stderr)
@@ -255,6 +259,7 @@ def main() -> int:
             events = process_records(log.records, config, state, slow_call_ms=config["slow_call_ms"])
             state["processed_lines"] = log.line_count
             state["log_digest"] = log.content_digest
+            state["unterminated_tail_bytes"] = log.unterminated_tail_bytes
             state["timeout_streak"] = config["timeout_streak"]
             with atomic_output(args.state) as target:
                 json.dump(state, target)
