@@ -29,12 +29,11 @@ python3 -m agentwatch summary --log data/sample.jsonl --config config.json
 
 ## English overview
 
-agent-watch is a Python CLI for support teams investigating slow AI responses and token budget overruns.\
-It summarizes usage, latency, and estimated costs and compares them in a daily report.\
-It flags repeated timeouts, recoveries, and token budget overruns and traces alerts to the original calls.\
-Set the optional `slow_call_ms` to a positive integer to make `alerts` emit a `slow_call` event for each successful call whose latency strictly exceeds that threshold in milliseconds. The event includes the timestamp, model, request ID, and latency.\
-All 100 tests pass on the current main branch. Deliberate rule changes made the relevant tests fail.\
-The demo uses fictional data, models, and users. The owner set requirements and acceptance criteria and directed AI coding tools to build it.
+agent-watch helps customer support teams investigate slow AI replies and see when a user exceeds a daily token budget. Tokens measure how much text a model reads and writes. The tool shows usage, success rates, response times and estimated costs by user and model. Local alerts point to the requests behind repeated timeouts, recoveries and budget overruns. The daily report highlights changes from the previous day.
+
+An optional alert flags successful requests that take longer than a set time. All 100 automated tests passed. Changing the rule to flag requests exactly at the time limit made its test fail. Restoring the rule made it pass again.
+
+The demo uses synthetic logs with fictional users and makes no calls to real models. I defined the requirements and acceptance criteria, then directed AI coding tools to write the code.
 
 ## 运行演示
 
